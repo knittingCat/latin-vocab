@@ -94,8 +94,12 @@ async function nextLesson({ words, stage, stageMin, stageMax, context }) {
   const list = (Array.isArray(words) ? words : []).slice(0, 800);
   const ctx = context || {};
   const arr = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []);
-  const boxName = (b) => ['new or just missed', 'learning', 'learning', 'getting there', 'known', 'well known'][Math.min(5, Math.max(0, Number(b) || 0))];
-  const lines = list.map((w) => `${w.n}. ${clip(w.latin, 80)} = ${clip(w.meaning, 80)} | stage ${Number(w.stage) || '?'} | ${boxName(w.box)} | right ${(Number(w.seen) || 0) - (Number(w.missed) || 0)} of ${Number(w.seen) || 0}${w.result ? ` | this lesson: ${w.result}` : ''}`);
+  const cur = Number(stage) || 0;
+  const boxName = (w) => {
+    if (!(Number(w.seen) > 0)) return Number(w.stage) <= cur ? 'taught in class, not practiced here yet' : 'not taught yet';
+    return ['just missed', 'learning', 'learning', 'getting there', 'known', 'well known'][Math.min(5, Math.max(0, Number(w.box) || 0))];
+  };
+  const lines = list.map((w) => `${w.n}. ${clip(w.latin, 80)} = ${clip(w.meaning, 80)} | stage ${Number(w.stage) || '?'} | ${boxName(w)} | right ${(Number(w.seen) || 0) - (Number(w.missed) || 0)} of ${Number(w.seen) || 0}${w.result ? ` | this lesson: ${w.result}` : ''}`);
   const known = list.filter((w) => (Number(w.box) || 0) >= 3).slice(0, 60).map((w) => `${clip(String(w.latin).split(',')[0], 40)} = ${clip(w.meaning, 40)}`);
   const lo = Number(stageMin) || 1, hi = Number(stageMax) || lo;
   const section = (tag, rows) => (rows.length ? `<${tag}>\n${rows.join('\n')}\n</${tag}>\n` : '');
@@ -105,8 +109,8 @@ async function nextLesson({ words, stage, stageMin, stageMax, context }) {
   const grammarCovered = arr(ctx.grammarCovered, 40).map((g) => clip(g, 90));
   const grammarPractice = arr(ctx.grammarPractice, 40).map((g) => `${clip(g.title, 90)}: ${Number(g.right) || 0} of ${Number(g.total) || 0} on the last try (${Number(g.attempts) || 0} tries)`);
   const prompt = `A lesson just ended. Here is everything known about the student, so plan with the whole picture, not just this lesson.
-${notes ? `<about_the_student>\n${notes}\n</about_the_student>\n` : ''}Current stage: ${Number(stage) || '?'} (the student has ${list.length} words across stages ${lo} to ${hi}).
-${section('grammar_charts_available_to_him', grammarCovered)}${section('grammar_chart_practice', grammarPractice)}${section('recent_lessons_oldest_last', lessons)}${section('teaching_notes_you_already_gave', plans)}<words>
+${notes ? `<about_the_student>\n${notes}\n</about_the_student>\n` : ''}Current stage: ${Number(stage) || '?'}. He is NOT a beginner: he is partway through the book and has already been taught everything in the earlier stages, including their vocabulary and grammar. This app only knows what he has practiced in it, so a word with no practice here is rusty or forgotten, not new, and words from stages after ${Number(stage) || '?'} are not taught yet (the app holds ${list.length} words across stages ${lo} to ${hi}). Never explain things as if he were meeting basic Latin for the first time; assume the basics of earlier stages and build on them.
+${section('grammar_already_taught_in_class_up_to_his_stage', grammarCovered)}${section('grammar_chart_practice', grammarPractice)}${section('recent_lessons_oldest_last', lessons)}${section('teaching_notes_you_already_gave', plans)}<words>
 ${lines.join('\n')}
 </words>
 ${knownLine(known)}
