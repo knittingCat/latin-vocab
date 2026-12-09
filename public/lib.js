@@ -25,8 +25,11 @@
     return rows;
   }
 
-  const STAGE_LINE = /^\s*(?:stage|st\.?)\s*(\d+)\b/i;
-  const SEPARATORS = [/\t+/, /\s+[|]\s+/, /\s+[–—]\s+/, /\s+-\s+/, /\s*;\s*/, /\s+=\s+/, /\s{2,}/];
+  // "Stage 13", "St. 13" or just "s13:" on a line of its own
+  const STAGE_LINE = /^\s*(?:(?:stage|st\.?)\s*(\d+)\b|s\s*(\d+)\s*:?\s*$)/i;
+  // COLON splits on the LAST colon, so "aeger: aegrum: sick, ill" is Latin "aeger, aegrum" and meaning "sick, ill"
+  const COLON = 'colon';
+  const SEPARATORS = [/\t+/, /\s+[|]\s+/, /\s+[–—]\s+/, /\s+-\s+/, COLON, /\s*;\s*/, /\s+=\s+/, /\s{2,}/];
   // "puella, puellae f. girl": split after the gender marker
   const GENDER_SPLIT = /^(.+?,\s*\S+\s*\(?(?:m|f|n|m\/f|c)\.?\)?)\s+(\S.*)$/;
 
@@ -53,10 +56,14 @@
       const line = raw.trim();
       if (!line) continue;
       const sm = line.match(STAGE_LINE);
-      if (sm && line.length < 30) { stage = parseInt(sm[1], 10); continue; }
+      if (sm && line.length < 30) { stage = parseInt(sm[1] || sm[2], 10); continue; }
       let parts = null;
       for (const sep of SEPARATORS) {
-        const p = line.split(sep);
+        let p;
+        if (sep === COLON) {
+          const i = line.lastIndexOf(':');
+          p = i > 0 && i < line.length - 1 ? [line.slice(0, i).replace(/\s*:\s*/g, ', '), line.slice(i + 1)] : [line];
+        } else p = line.split(sep);
         if (p.length >= 2) {
           // a trailing numeric column is a stage: "latin<TAB>meaning<TAB>13"
           parts = p;

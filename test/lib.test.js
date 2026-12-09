@@ -26,4 +26,17 @@ assert.ok(!L.checkMeaning('boy', 'girl'));
 assert.ok(L.checkLatin('puella', 'puella, puellae f.'));
 assert.ok(L.checkLatin('amīcus', 'amicus, amici m.'));
 assert.ok(!L.checkLatin('x', 'amicus'));
+const sample = L.parseVocab(`s13:
+advenio, advenire, adveni: arrive
+aedificum: building
+aeger: aegrum: sick, ill
+S14
+rex: king`, 1);
+assert.deepStrictEqual(sample.map((r) => [r.latin, r.meaning, r.stage]), [
+  ['advenio, advenire, adveni', 'arrive', 13],
+  ['aedificum', 'building', 13],
+  ['aeger, aegrum', 'sick, ill', 13],
+  ['rex', 'king', 14],
+]);
+assert.ok(L.checkMeaning('ill', 'sick, ill'));
 console.log('ok');
