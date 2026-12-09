@@ -1,0 +1,10 @@
+{
+  "name": "latin-vocab",
+  "version": "1.0.0",
+  "description": "Local web app for learning Cambridge Latin Course vocabulary and grammar: import word lists, flashcards, quizzes and stage-by-stage grammar charts.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/lib.test.js"
+  },
+  "license": "ISC"
+}

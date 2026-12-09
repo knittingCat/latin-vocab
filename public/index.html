@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latin Vocab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Latin Vocab</h1>
+  <nav id="tabs">
+    <button data-tab="study" class="active">Study</button>
+    <button data-tab="grammar">Grammar</button>
+    <button data-tab="words">Words</button>
+    <button data-tab="import">Import</button>
+  </nav>
+  <label class="stage-pick">I'm on stage <input id="current-stage" type="number" min="1" max="60" value="14"></label>
+</header>
+<main>
+  <section id="tab-study"></section>
+  <section id="tab-grammar" hidden></section>
+  <section id="tab-words" hidden></section>
+  <section id="tab-import" hidden></section>
+</main>
+<script src="lib.js"></script>
+<script src="grammar.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
