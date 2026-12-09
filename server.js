@@ -56,7 +56,7 @@ function readJson(req, res, then) {
   let size = 0;
   req.on('data', (c) => {
     size += c.length;
-    if (size > 200000) { res.writeHead(413).end(); req.destroy(); } else chunks.push(c);
+    if (size > 600000) { res.writeHead(413).end(); req.destroy(); } else chunks.push(c);
   });
   req.on('end', () => {
     let body;

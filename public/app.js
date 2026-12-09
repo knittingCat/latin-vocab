@@ -4,7 +4,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const DAY = 864e5;
 const INTERVALS = [0, 1, 2, 4, 8, 16]; // days until a word is due again, by box
 
-let state = { words: [], currentStage: 14, study: { from: 1, to: 14, mode: 'cards', dir: 'mixed', count: 20 } };
+let state = { words: [], lessons: [], planLog: [], grammarProgress: {}, notes: '', currentStage: 14, study: { from: 1, to: 14, mode: 'cards', dir: 'mixed', count: 20 } };
 let saveTimer;
 
 async function load() {
@@ -28,35 +28,63 @@ const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math
 
 // ---------- AI help ----------
 let aiEnabled = false;
-const knownWords = () => state.words
-  .filter((w) => w.stage <= state.currentStage && (w.box || 0) >= 3)
-  .slice(0, 60).map((w) => `${w.latin.split(',')[0]} = ${w.meaning}`);
+const MAX_AI_WORDS = 800;
+const daysAgo = (t) => Math.max(0, Math.round((Date.now() - t) / DAY));
 
 const FORMAT_LABEL = { 'memory hook': 'Memory hook', 'mini story': 'Mini story', pattern: 'Pattern to notice', 'english derivatives': 'English derivatives', 'example sentences': 'Example sentences' };
 
-// Words sent to the model after a lesson: this lesson's words (misses first), then other weak words.
-function lessonWords(results) {
-  const byId = new Map(state.words.map((w) => [w.id, w]));
-  const ids = [...results.keys()];
-  const weak = state.words.filter((w) => (w.seen || 0) >= 2 && (w.correct || 0) / w.seen < 0.6 && !results.has(w.id)).map((w) => w.id);
-  const order = [...ids.filter((id) => results.get(id) === 'wrong'), ...ids.filter((id) => results.get(id) !== 'wrong'), ...weak].slice(0, 60);
-  return order.map((id, k) => {
-    const w = byId.get(id);
-    return { n: k + 1, id, latin: w.latin, meaning: w.meaning, stage: w.stage, result: results.get(id) || null, seen: w.seen || 0, missed: (w.seen || 0) - (w.correct || 0) };
-  });
+// Every word he has, numbered for the model, with its history. Everything fits in a request
+// (about 25 tokens a word); past MAX_AI_WORDS the words furthest from his current stage are left out.
+function allWordsForAi(results) {
+  const dist = (w) => Math.abs(w.stage - state.currentStage);
+  let list = [...state.words].sort((a, b) => a.stage - b.stage || a.latin.localeCompare(b.latin));
+  if (list.length > MAX_AI_WORDS) {
+    const keep = new Set([...list].sort((a, b) => (results.has(b.id) - results.has(a.id)) || dist(a) - dist(b)).slice(0, MAX_AI_WORDS).map((w) => w.id));
+    list = list.filter((w) => keep.has(w.id));
+  }
+  return list.map((w, k) => ({
+    n: k + 1, id: w.id, latin: w.latin, meaning: w.meaning, stage: w.stage, box: w.box || 0,
+    seen: w.seen || 0, missed: (w.seen || 0) - (w.correct || 0), result: results.get(w.id) || null,
+  }));
+}
+
+// Everything besides the word list that the model should know about his learning.
+function learnerContext() {
+  const grammarDone = GRAMMAR.filter((t) => t.stage <= state.currentStage);
+  return {
+    notes: state.notes || '',
+    lessons: (state.lessons || []).slice(-15).reverse().map((l) => ({ ...l, daysAgo: daysAgo(l.at) })),
+    plans: (state.planLog || []).slice(-6).reverse().map((p) => ({ ...p, daysAgo: daysAgo(p.at) })),
+    grammarCovered: grammarDone.map((t) => t.title),
+    grammarPractice: Object.entries(state.grammarProgress || {}).map(([title, g]) => ({ title, ...g })),
+  };
+}
+
+// Records a finished lesson so later plans can see how his sessions have gone over time.
+function recordLesson(s) {
+  const heads = (ws) => ws.map((w) => w.latin.split(',')[0]);
+  state.lessons = [...(state.lessons || []), {
+    at: Date.now(), from: state.study.from, to: state.study.to, mode: state.study.mode,
+    right: s.right, total: s.done, missed: heads(s.wrong).slice(0, 12),
+  }].slice(-30);
+  save();
 }
 
 // Runs automatically when a lesson ends. Stores the model's plan for the next lesson in state.plan.
 async function planNextLesson(results) {
-  const words = lessonWords(results);
+  const words = allWordsForAi(results);
   if (!words.length) return null;
   const stages = state.words.map((w) => w.stage);
   const r = await api('/api/ai/lesson', 'POST', {
-    words: words.map(({ id, ...rest }) => rest), stage: state.currentStage, known: knownWords(),
-    stageMin: Math.min(...stages), stageMax: Math.max(...stages),
+    words: words.map(({ id, ...rest }) => rest), stage: state.currentStage,
+    stageMin: Math.min(...stages), stageMax: Math.max(...stages), context: learnerContext(),
   });
   const byN = new Map(words.map((w) => [w.n, w]));
   const p = r.plan;
+  state.planLog = [...(state.planLog || []), {
+    at: Date.now(), feedback: p.feedback,
+    teach: p.teach.map((t) => ({ format: t.format, words: t.words.map((n) => byN.get(n).latin.split(',')[0]) })),
+  }].slice(-10);
   state.plan = {
     feedback: p.feedback, stageFrom: p.stageFrom, stageTo: p.stageTo, mode: p.mode, direction: p.direction, count: p.count,
     focusIds: p.focus.map((n) => byN.get(n).id),
@@ -87,9 +115,12 @@ function aiSettingsHtml() {
     <p class="muted">After every lesson the app asks Claude how it went and lets it plan the next lesson: which words and stages, which mode, and a short teaching note (memory hook, story, pattern or sentences) for the words he keeps missing. Uses the Claude API (your credits; roughly a fraction of a cent per lesson). The key is stored only on this computer, in <code>~/.latin-vocab/config.json</code>, or set <code>ANTHROPIC_API_KEY</code>.</p>
     <div class="row"><input id="ai-key" type="password" placeholder="${aiEnabled ? 'Key saved (paste a new one to replace)' : 'sk-ant-...'}" style="width:320px" autocomplete="off">
       <button class="btn" id="ai-save">Save key</button>${aiEnabled ? '<button class="btn secondary" id="ai-clear">Remove key</button>' : ''}</div>
+    <p class="muted" style="margin-bottom:4px">Tell Claude about him and the book (optional). It also sees every word and how he has done on each, his recent lessons, the grammar charts he has available and how his chart practice went, and the teaching notes it already gave.</p>
+    <textarea id="ai-notes" style="min-height:70px;font-family:inherit" placeholder="e.g. Cambridge Latin Course, North American edition, Unit 2. Finds verbs harder than nouns.">${esc(state.notes || '')}</textarea>
     <div class="warn" id="ai-msg"></div></details>`;
 }
 function wireAiSettings() {
+  $('#ai-notes').onchange = (e) => { state.notes = e.target.value.trim().slice(0, 1500); save(); };
   const setKey = async (key) => {
     try { aiEnabled = (await api('/api/ai/key', 'PUT', { key })).enabled; renderStudy(); }
     catch (e) { $('#ai-msg').textContent = e.message; }
@@ -277,6 +308,7 @@ function makeOptions(w, dir) {
 
 function renderSummary() {
   const s = session;
+  if (!s.recorded) { s.recorded = true; recordLesson(s); }
   const wrong = s.wrong;
   $('#tab-study').innerHTML = `<h2>Done</h2>
     <p>${s.right} of ${s.done} answers correct.</p>
@@ -364,6 +396,9 @@ function toggleQuiz(i, btn) {
       inp.title = ok ? '' : want;
     });
     check.textContent = `Check (${right}/${total})`;
+    const prev = state.grammarProgress[t.title] || {};
+    state.grammarProgress[t.title] = { right, total, attempts: (prev.attempts || 0) + 1, at: Date.now() };
+    save();
   };
   btn.onclick = () => {
     box.querySelectorAll('td').forEach((td) => {

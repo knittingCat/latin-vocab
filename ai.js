@@ -90,15 +90,27 @@ const LESSON_SCHEMA = {
 
 // Called automatically after every lesson. `words` are numbered by the client: the lesson's words
 // plus his other weak words. Returns a plan for the next lesson with indexes validated against `words`.
-async function nextLesson({ words, stage, known, stageMin, stageMax }) {
-  const list = (Array.isArray(words) ? words : []).slice(0, 60);
-  const lines = list.map((w) => `${w.n}. ${clip(w.latin, 80)} = ${clip(w.meaning, 80)} (stage ${Number(w.stage) || '?'}; this lesson: ${w.result || 'not asked'}; missed ${Number(w.missed) || 0} of ${Number(w.seen) || 0} overall)`);
+async function nextLesson({ words, stage, stageMin, stageMax, context }) {
+  const list = (Array.isArray(words) ? words : []).slice(0, 800);
+  const ctx = context || {};
+  const arr = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []);
+  const boxName = (b) => ['new or just missed', 'learning', 'learning', 'getting there', 'known', 'well known'][Math.min(5, Math.max(0, Number(b) || 0))];
+  const lines = list.map((w) => `${w.n}. ${clip(w.latin, 80)} = ${clip(w.meaning, 80)} | stage ${Number(w.stage) || '?'} | ${boxName(w.box)} | right ${(Number(w.seen) || 0) - (Number(w.missed) || 0)} of ${Number(w.seen) || 0}${w.result ? ` | this lesson: ${w.result}` : ''}`);
+  const known = list.filter((w) => (Number(w.box) || 0) >= 3).slice(0, 60).map((w) => `${clip(String(w.latin).split(',')[0], 40)} = ${clip(w.meaning, 40)}`);
   const lo = Number(stageMin) || 1, hi = Number(stageMax) || lo;
-  const prompt = `A lesson just ended. The student is currently on stage ${Number(stage) || '?'}. Words available (numbered):
-<words>
+  const section = (tag, rows) => (rows.length ? `<${tag}>\n${rows.join('\n')}\n</${tag}>\n` : '');
+  const notes = clip(ctx.notes, 1500);
+  const lessons = arr(ctx.lessons, 15).map((l) => `${Number(l.daysAgo) || 0} days ago: stages ${Number(l.from) || '?'}-${Number(l.to) || '?'}, ${clip(l.mode, 10)}, ${Number(l.right) || 0} of ${Number(l.total) || 0} right${arr(l.missed, 12).length ? `; missed: ${arr(l.missed, 12).map((m) => clip(m, 30)).join(', ')}` : ''}`);
+  const plans = arr(ctx.plans, 6).map((p) => `${Number(p.daysAgo) || 0} days ago you taught: ${arr(p.teach, 4).map((t) => `${clip(t.format, 30)} (${arr(t.words, 8).map((m) => clip(m, 30)).join(', ')})`).join('; ') || 'nothing'}`);
+  const grammarCovered = arr(ctx.grammarCovered, 40).map((g) => clip(g, 90));
+  const grammarPractice = arr(ctx.grammarPractice, 40).map((g) => `${clip(g.title, 90)}: ${Number(g.right) || 0} of ${Number(g.total) || 0} on the last try (${Number(g.attempts) || 0} tries)`);
+  const prompt = `A lesson just ended. Here is everything known about the student, so plan with the whole picture, not just this lesson.
+${notes ? `<about_the_student>\n${notes}\n</about_the_student>\n` : ''}Current stage: ${Number(stage) || '?'} (the student has ${list.length} words across stages ${lo} to ${hi}).
+${section('grammar_charts_available_to_him', grammarCovered)}${section('grammar_chart_practice', grammarPractice)}${section('recent_lessons_oldest_last', lessons)}${section('teaching_notes_you_already_gave', plans)}<words>
 ${lines.join('\n')}
 </words>
 ${knownLine(known)}
+Use the whole history: do not repeat a teaching note you already gave unless the words are still being missed (then use a different format), notice words that were learned and then slipped, and say so if grammar practice looks weak.
 Plan the NEXT lesson and choose how the content is presented:
 - feedback: two short sentences to the student on how that lesson went and what to focus on. Encouraging but honest.
 - stageFrom/stageTo: the stage range to study, between ${lo} and ${hi}.
