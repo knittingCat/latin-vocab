@@ -1,1 +1,11 @@
 node_modules
+
+# API keys and local data (the app keeps these in ~/.latin-vocab, outside the repo; this is a safety net)
+.env
+.env.*
+*.env
+config.json
+.latin-vocab/
+data.json
+*.key
+*.pem
