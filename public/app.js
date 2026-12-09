@@ -55,6 +55,7 @@ function learnerContext() {
     notes: state.notes || '',
     lessons: (state.lessons || []).slice(-15).reverse().map((l) => ({ ...l, daysAgo: daysAgo(l.at) })),
     plans: (state.planLog || []).slice(-6).reverse().map((p) => ({ ...p, daysAgo: daysAgo(p.at) })),
+    syllabus: SYLLABUS.filter((s) => s.stage <= state.currentStage).map((s) => `stage ${s.stage}: ${s.text}`),
     grammarCovered: grammarDone.map((t) => t.title),
     grammarPractice: Object.entries(state.grammarProgress || {}).map(([title, g]) => ({ title, ...g })),
   };
@@ -355,7 +356,7 @@ function renderGrammar() {
   for (const t of GRAMMAR.filter((t) => t.stage <= stage)) (groups[t.group] ||= []).push(t);
   const next = GRAMMAR.filter((t) => t.stage > stage).length;
   root.innerHTML = `
-    <div class="banner">Charts are cumulative: everything introduced up to the stage you pick. The stage each chart appears at is a best guess; check it against the book's Language information and correct it in <code>public/grammar.js</code>.</div>
+    <div class="banner">Charts are cumulative: everything introduced up to the stage you pick, and rows or columns appear at the stage they were taught (for example dative at stage 9, plural at stage 5). Stages come from the stage-by-stage list you gave; charts marked "stage unconfirmed" weren't in it, so their stage is a guess. Genitive and ablative weren't in it either and show from stage 14. Edit <code>public/grammar.js</code> to change any of this.</div>
     <div class="row">Show grammar up to stage <input id="g-stage" type="number" min="1" value="${stage}" style="width:64px">
       <span class="muted">${next ? next + ' more chart(s) at later stages' : 'all charts shown'}</span>
       <button class="btn secondary" id="g-quiz-all" style="margin-left:auto">Quiz on all charts</button></div>
@@ -366,12 +367,17 @@ function renderGrammar() {
   root.querySelectorAll('.g-toggle').forEach((b) => { b.onclick = () => toggleQuiz(+b.dataset.i, b); });
 }
 
+// Only the rows and columns introduced by the chosen stage are drawn (data-r / data-c keep the real indexes).
 function tableHtml(t, i) {
+  const stage = state.grammarStage || state.currentStage;
+  const rows = t.rows.map((_, r) => r).filter((r) => (t.rowStage?.[r] ?? 0) <= stage);
+  const cols = t.cols.map((_, c) => c).filter((c) => (t.colStage?.[c] ?? 0) <= stage);
   return `<div class="gtable" data-i="${i}"><div class="row"><b>${esc(t.title)}</b>
-    <button class="btn secondary g-toggle" data-i="${i}" data-on="0">Quiz me</button></div>
+    ${t.confirmed ? '' : '<span class="muted" style="font-size:13px">stage unconfirmed</span>'}
+    ${t.reference ? '' : `<button class="btn secondary g-toggle" data-i="${i}" data-on="0">Quiz me</button>`}</div>
     ${t.note ? `<div class="muted" style="margin-bottom:6px">${esc(t.note)}</div>` : ''}
-    <table><tr><th></th>${t.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>
-    ${t.rows.map((r, ri) => `<tr><th>${esc(r)}</th>${t.cells[ri].map((f, ci) => `<td data-r="${ri}" data-c="${ci}">${esc(f)}</td>`).join('')}</tr>`).join('')}
+    <table><tr><th></th>${cols.map((c) => `<th>${esc(t.cols[c])}</th>`).join('')}</tr>
+    ${rows.map((r) => `<tr><th>${esc(t.rows[r])}</th>${cols.map((c) => `<td data-r="${r}" data-c="${c}"${t.fixedCols?.includes(c) ? ' data-fixed="1"' : ''}>${esc(t.cells[r][c])}</td>`).join('')}</tr>`).join('')}
     </table></div>`;
 }
 
@@ -381,7 +387,7 @@ function toggleQuiz(i, btn) {
   const on = btn.dataset.on === '1';
   if (on) { box.outerHTML = tableHtml(t, i); const nb = $(`.g-toggle[data-i="${i}"]`); nb.onclick = () => toggleQuiz(i, nb); return; }
   btn.dataset.on = '1'; btn.textContent = 'Show answers';
-  box.querySelectorAll('td').forEach((td) => { td.innerHTML = '<input autocomplete="off" autocapitalize="off" spellcheck="false">'; });
+  box.querySelectorAll('td:not([data-fixed])').forEach((td) => { td.innerHTML = '<input autocomplete="off" autocapitalize="off" spellcheck="false">'; });
   const check = document.createElement('button');
   check.className = 'btn'; check.textContent = 'Check';
   btn.after(check);
