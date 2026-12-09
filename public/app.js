@@ -15,10 +15,77 @@ async function load() {
 }
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => fetch('/api/data', { method: 'PUT', body: JSON.stringify(state) }).catch(() => {}), 300);
+  saveTimer = setTimeout(() => api('/api/data', 'PUT', state).catch(() => {}), 300);
+}
+async function api(url, method, body) {
+  const res = await fetch(url, { method, headers: { 'x-requested-with': 'latin-vocab', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
 }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// ---------- AI help ----------
+let aiEnabled = false;
+const knownWords = () => state.words
+  .filter((w) => w.stage <= state.currentStage && (w.box || 0) >= 3)
+  .slice(0, 60).map((w) => `${w.latin.split(',')[0]} = ${w.meaning}`);
+
+function aiNote(box, text) {
+  box.innerHTML = `<div class="banner" style="white-space:pre-wrap">${esc(text)}</div>
+    <div class="muted" style="font-size:13px">Written by AI. Check forms against your book.</div>`;
+}
+
+// Adds a "Help me remember this" button (or the saved hint) for one word under `parent`.
+function aiBox(parent, w) {
+  const box = document.createElement('div');
+  box.style.marginTop = '12px';
+  parent.append(box);
+  if (w.hint) return aiNote(box, w.hint);
+  if (!aiEnabled) return;
+  const btn = document.createElement('button');
+  btn.className = 'btn secondary';
+  btn.textContent = 'Help me remember this';
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Thinking...';
+    try {
+      const r = await api('/api/ai/explain', 'POST', { word: { latin: w.latin, meaning: w.meaning, stage: w.stage }, known: knownWords(), stage: state.currentStage });
+      w.hint = r.text; save();
+      aiNote(box, r.text);
+    } catch (e) {
+      btn.disabled = false; btn.textContent = 'Help me remember this';
+      box.insertAdjacentHTML('beforeend', `<div class="warn">${esc(e.message)}</div>`);
+    }
+  };
+  box.append(btn);
+}
+
+function weakWords(extra) {
+  const set = new Map();
+  for (const w of extra) set.set(w.id, w);
+  for (const w of state.words) if ((w.seen || 0) >= 2 && (w.correct || 0) / w.seen < 0.6) set.set(w.id, w);
+  return [...set.values()]
+    .map((w) => ({ latin: w.latin, meaning: w.meaning, stage: w.stage, seen: w.seen || 0, missed: (w.seen || 0) - (w.correct || 0) }))
+    .sort((a, b) => b.missed - a.missed);
+}
+
+function aiSettingsHtml() {
+  return `<details style="margin-top:32px"><summary class="muted">AI help ${aiEnabled ? '(on)' : '(off)'}</summary>
+    <p class="muted">Adds "Help me remember this" on cards and a study plan after each session, using the Claude API (uses your API credits; a few cents per session). The key is stored only on this computer, in <code>~/.latin-vocab/config.json</code>, or set <code>ANTHROPIC_API_KEY</code>.</p>
+    <div class="row"><input id="ai-key" type="password" placeholder="${aiEnabled ? 'Key saved (paste a new one to replace)' : 'sk-ant-...'}" style="width:320px" autocomplete="off">
+      <button class="btn" id="ai-save">Save key</button>${aiEnabled ? '<button class="btn secondary" id="ai-clear">Remove key</button>' : ''}</div>
+    <div class="warn" id="ai-msg"></div></details>`;
+}
+function wireAiSettings() {
+  const setKey = async (key) => {
+    try { aiEnabled = (await api('/api/ai/key', 'PUT', { key })).enabled; renderStudy(); }
+    catch (e) { $('#ai-msg').textContent = e.message; }
+  };
+  $('#ai-save').onclick = () => { const k = $('#ai-key').value.trim(); if (k) setKey(k); };
+  const clear = $('#ai-clear');
+  if (clear) clear.onclick = () => setKey('');
+}
 
 // ---------- tabs ----------
 function showTab(name) {
@@ -64,7 +131,9 @@ function renderStudy() {
       </select></label>
     </div>
     <button class="btn" id="s-start" ${inRange.length ? '' : 'disabled'}>Start</button>
-    <p class="muted">Words you miss come back sooner; words you get right come back after longer gaps.</p>`;
+    <p class="muted">Words you miss come back sooner; words you get right come back after longer gaps.</p>
+    ${aiSettingsHtml()}`;
+  wireAiSettings();
   $('#s-mode').value = s.mode; $('#s-dir').value = s.dir; $('#s-count').value = String(s.count);
   const readRange = () => { s.from = +$('#s-from').value || 1; s.to = +$('#s-to').value || s.from; };
   for (const id of ['s-from', 's-to']) $('#' + id).onchange = () => { readRange(); save(); renderStudy(); };
@@ -139,6 +208,7 @@ function renderQuestion() {
       $('#card').onclick = () => { session.flipped = !session.flipped; draw(); };
       $('#miss').onclick = () => advance(false);
       $('#got').onclick = () => advance(true);
+      if (session.flipped) aiBox(body, w);
     };
     draw();
   } else if (mode === 'choice') {
@@ -155,6 +225,7 @@ function renderQuestion() {
         $('#next-row').innerHTML = `<button class="btn" id="next">Next (Enter)</button>`;
         $('#next').onclick = () => advance(ok);
         session.lastOk = ok;
+        if (!ok) aiBox(body, w);
       };
     });
   } else {
@@ -175,6 +246,7 @@ function renderQuestion() {
         $('#next').onclick = () => advance(session.lastOk);
         const ov = $('#override');
         if (ov) ov.onclick = () => advance(true);
+        if (!ok) aiBox(body, w);
       } else advance(session.lastOk);
     };
   }
@@ -194,14 +266,28 @@ function renderSummary() {
   $('#tab-study').innerHTML = `<h2>Done</h2>
     <p>${s.right} of ${s.done} answers correct.</p>
     ${wrong.length ? `<p>Words to look at again:</p><table>${wrong.map((w) => `<tr><td>${esc(w.latin)}</td><td>${esc(w.meaning)}</td></tr>`).join('')}</table>` : '<p>No misses.</p>'}
-    <div class="row"><button class="btn" id="again">Another round</button><button class="btn secondary" id="back">Back</button></div>`;
+    <div class="row"><button class="btn" id="again">Another round</button><button class="btn secondary" id="back">Back</button>
+      ${aiEnabled && weakWords(wrong).length ? '<button class="btn secondary" id="plan">Get a study plan</button>' : ''}</div>
+    <div id="plan-out"></div>`;
+  const plan = $('#plan');
+  if (plan) plan.onclick = async () => {
+    plan.disabled = true; plan.textContent = 'Thinking...';
+    try {
+      const r = await api('/api/ai/plan', 'POST', { misses: weakWords(wrong), stage: state.currentStage, known: knownWords() });
+      aiNote($('#plan-out'), r.text);
+      plan.remove();
+    } catch (e) {
+      plan.disabled = false; plan.textContent = 'Get a study plan';
+      $('#plan-out').innerHTML = `<div class="warn">${esc(e.message)}</div>`;
+    }
+  };
   $('#again').onclick = () => { startSession(); };
   $('#back').onclick = () => { session = null; renderStudy(); };
 }
 
 document.addEventListener('keydown', (e) => {
   if (!session || currentTab() !== 'study' || session.i >= session.queue.length) return;
-  if (e.target.tagName === 'INPUT') return;
+  if (['INPUT', 'BUTTON', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
   const mode = state.study.mode;
   if (mode === 'cards') {
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); session.flipped = !session.flipped; renderQuestion(); }
@@ -363,7 +449,8 @@ function renderPreview() {
 // ---------- boot ----------
 document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
 $('#current-stage').onchange = (e) => { state.currentStage = +e.target.value || 1; state.grammarStage = null; state.study.to = state.currentStage; save(); showTab(currentTab()); };
-load().then(() => {
+load().then(async () => {
+  try { aiEnabled = (await (await fetch('/api/ai/status')).json()).enabled; } catch (_) {}
   $('#current-stage').value = state.currentStage;
   let tab = 'study';
   try { tab = localStorage.getItem('latin-vocab.tab') || tab; } catch (_) {}

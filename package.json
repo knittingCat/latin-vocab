@@ -6,5 +6,8 @@
     "start": "node server.js",
     "test": "node test/lib.test.js"
   },
-  "license": "ISC"
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0"
+  }
 }

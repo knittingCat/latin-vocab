@@ -3,10 +3,11 @@
   <package name="latin-vocab" version="1.0.0">
     <requires>
       <tool name="node"/>
+      <tool name="npm"/>
       <tool name="lsof"/>
     </requires>
     <commands>
-      <command name="latin-vocab" language="shell" source="bin/latin-vocab"/>
+      <command name="latin-vocab" build="npm install" output="bin/latin-vocab"/>
       <command name="latin-vocab-stop" language="shell" source="bin/latin-vocab-stop"/>
     </commands>
   </package>
