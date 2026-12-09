@@ -32,47 +32,59 @@ const knownWords = () => state.words
   .filter((w) => w.stage <= state.currentStage && (w.box || 0) >= 3)
   .slice(0, 60).map((w) => `${w.latin.split(',')[0]} = ${w.meaning}`);
 
-function aiNote(box, text) {
-  box.innerHTML = `<div class="banner" style="white-space:pre-wrap">${esc(text)}</div>
-    <div class="muted" style="font-size:13px">Written by AI. Check forms against your book.</div>`;
+const FORMAT_LABEL = { 'memory hook': 'Memory hook', 'mini story': 'Mini story', pattern: 'Pattern to notice', 'english derivatives': 'English derivatives', 'example sentences': 'Example sentences' };
+
+// Words sent to the model after a lesson: this lesson's words (misses first), then other weak words.
+function lessonWords(results) {
+  const byId = new Map(state.words.map((w) => [w.id, w]));
+  const ids = [...results.keys()];
+  const weak = state.words.filter((w) => (w.seen || 0) >= 2 && (w.correct || 0) / w.seen < 0.6 && !results.has(w.id)).map((w) => w.id);
+  const order = [...ids.filter((id) => results.get(id) === 'wrong'), ...ids.filter((id) => results.get(id) !== 'wrong'), ...weak].slice(0, 60);
+  return order.map((id, k) => {
+    const w = byId.get(id);
+    return { n: k + 1, id, latin: w.latin, meaning: w.meaning, stage: w.stage, result: results.get(id) || null, seen: w.seen || 0, missed: (w.seen || 0) - (w.correct || 0) };
+  });
 }
 
-// Adds a "Help me remember this" button (or the saved hint) for one word under `parent`.
-function aiBox(parent, w) {
-  const box = document.createElement('div');
-  box.style.marginTop = '12px';
-  parent.append(box);
-  if (w.hint) return aiNote(box, w.hint);
-  if (!aiEnabled) return;
-  const btn = document.createElement('button');
-  btn.className = 'btn secondary';
-  btn.textContent = 'Help me remember this';
-  btn.onclick = async () => {
-    btn.disabled = true; btn.textContent = 'Thinking...';
-    try {
-      const r = await api('/api/ai/explain', 'POST', { word: { latin: w.latin, meaning: w.meaning, stage: w.stage }, known: knownWords(), stage: state.currentStage });
-      w.hint = r.text; save();
-      aiNote(box, r.text);
-    } catch (e) {
-      btn.disabled = false; btn.textContent = 'Help me remember this';
-      box.insertAdjacentHTML('beforeend', `<div class="warn">${esc(e.message)}</div>`);
-    }
+// Runs automatically when a lesson ends. Stores the model's plan for the next lesson in state.plan.
+async function planNextLesson(results) {
+  const words = lessonWords(results);
+  if (!words.length) return null;
+  const stages = state.words.map((w) => w.stage);
+  const r = await api('/api/ai/lesson', 'POST', {
+    words: words.map(({ id, ...rest }) => rest), stage: state.currentStage, known: knownWords(),
+    stageMin: Math.min(...stages), stageMax: Math.max(...stages),
+  });
+  const byN = new Map(words.map((w) => [w.n, w]));
+  const p = r.plan;
+  state.plan = {
+    feedback: p.feedback, stageFrom: p.stageFrom, stageTo: p.stageTo, mode: p.mode, direction: p.direction, count: p.count,
+    focusIds: p.focus.map((n) => byN.get(n).id),
+    teach: p.teach.map((t) => ({ format: t.format, text: t.text, words: t.words.map((n) => byN.get(n).latin.split(',')[0]) })),
   };
-  box.append(btn);
+  save();
+  return state.plan;
 }
 
-function weakWords(extra) {
-  const set = new Map();
-  for (const w of extra) set.set(w.id, w);
-  for (const w of state.words) if ((w.seen || 0) >= 2 && (w.correct || 0) / w.seen < 0.6) set.set(w.id, w);
-  return [...set.values()]
-    .map((w) => ({ latin: w.latin, meaning: w.meaning, stage: w.stage, seen: w.seen || 0, missed: (w.seen || 0) - (w.correct || 0) }))
-    .sort((a, b) => b.missed - a.missed);
+function planHtml(p) {
+  const modeName = { cards: 'flashcards', choice: 'multiple choice', typed: 'typing' }[p.mode];
+  return `<div class="banner"><div style="white-space:pre-wrap">${esc(p.feedback)}</div></div>
+    ${p.teach.map((t) => `<div class="banner"><b>${esc(FORMAT_LABEL[t.format] || t.format)}</b>${t.words.length ? ` <span class="muted">(${esc(t.words.join(', '))})</span>` : ''}
+      <div style="white-space:pre-wrap;margin-top:4px">${esc(t.text)}</div></div>`).join('')}
+    <p class="muted">Next lesson: stages ${p.stageFrom} to ${p.stageTo}, ${modeName}, ${p.count} words. Written by AI; check forms against your book.</p>
+    <button class="btn" id="start-plan">Start next lesson</button>`;
+}
+
+function startPlanned() {
+  const p = state.plan, s = state.study;
+  s.from = p.stageFrom; s.to = p.stageTo; s.mode = p.mode; s.dir = p.direction; s.count = p.count;
+  save();
+  startSession();
 }
 
 function aiSettingsHtml() {
   return `<details style="margin-top:32px"><summary class="muted">AI help ${aiEnabled ? '(on)' : '(off)'}</summary>
-    <p class="muted">Adds "Help me remember this" on cards and a study plan after each session, using the Claude API (uses your API credits; a few cents per session). The key is stored only on this computer, in <code>~/.latin-vocab/config.json</code>, or set <code>ANTHROPIC_API_KEY</code>.</p>
+    <p class="muted">After every lesson the app asks Claude how it went and lets it plan the next lesson: which words and stages, which mode, and a short teaching note (memory hook, story, pattern or sentences) for the words he keeps missing. Uses the Claude API (your credits; roughly a fraction of a cent per lesson). The key is stored only on this computer, in <code>~/.latin-vocab/config.json</code>, or set <code>ANTHROPIC_API_KEY</code>.</p>
     <div class="row"><input id="ai-key" type="password" placeholder="${aiEnabled ? 'Key saved (paste a new one to replace)' : 'sk-ant-...'}" style="width:320px" autocomplete="off">
       <button class="btn" id="ai-save">Save key</button>${aiEnabled ? '<button class="btn secondary" id="ai-clear">Remove key</button>' : ''}</div>
     <div class="warn" id="ai-msg"></div></details>`;
@@ -132,8 +144,10 @@ function renderStudy() {
     </div>
     <button class="btn" id="s-start" ${inRange.length ? '' : 'disabled'}>Start</button>
     <p class="muted">Words you miss come back sooner; words you get right come back after longer gaps.</p>
+    ${state.plan ? `<h2>Plan for your next lesson</h2>${planHtml(state.plan)}` : ''}
     ${aiSettingsHtml()}`;
   wireAiSettings();
+  if (state.plan) $('#start-plan').onclick = startPlanned;
   $('#s-mode').value = s.mode; $('#s-dir').value = s.dir; $('#s-count').value = String(s.count);
   const readRange = () => { s.from = +$('#s-from').value || 1; s.to = +$('#s-to').value || s.from; };
   for (const id of ['s-from', 's-to']) $('#' + id).onchange = () => { readRange(); save(); renderStudy(); };
@@ -151,11 +165,14 @@ function startSession() {
   const s = state.study, now = Date.now();
   const pool = state.words.filter((w) => w.stage >= s.from && w.stage <= s.to);
   const byBox = (a, b) => (a.box || 0) - (b.box || 0) || (a.due || 0) - (b.due || 0);
-  const queue = shuffle([
+  const focus = (state.plan?.focusIds || []).map((id) => state.words.find((w) => w.id === id)).filter(Boolean);
+  const rest = [
     ...pool.filter((w) => (w.due || 0) <= now).sort(byBox),
     ...pool.filter((w) => (w.due || 0) > now).sort((a, b) => a.due - b.due),
-  ].slice(0, s.count));
-  session = { queue, total: queue.length, done: 0, right: 0, wrong: [], retried: new Set(), pool, i: 0, answered: false, flipped: false };
+  ].filter((w) => !focus.includes(w));
+  const queue = [...shuffle(focus.slice(0, s.count)), ...shuffle(rest.slice(0, Math.max(0, s.count - focus.length)))];
+  if (state.plan) { state.plan = null; save(); }
+  session = { queue, total: queue.length, done: 0, right: 0, wrong: [], retried: new Set(), pool, i: 0, answered: false, flipped: false, results: new Map(), planned: false };
   renderStudy();
 }
 
@@ -169,6 +186,7 @@ function grade(w, ok) {
 function advance(ok) {
   const w = session.queue[session.i];
   grade(w, ok);
+  session.results.set(w.id, ok && session.results.get(w.id) !== 'wrong' ? 'right' : 'wrong');
   session.done++;
   if (ok) session.right++;
   else {
@@ -208,7 +226,6 @@ function renderQuestion() {
       $('#card').onclick = () => { session.flipped = !session.flipped; draw(); };
       $('#miss').onclick = () => advance(false);
       $('#got').onclick = () => advance(true);
-      if (session.flipped) aiBox(body, w);
     };
     draw();
   } else if (mode === 'choice') {
@@ -225,7 +242,6 @@ function renderQuestion() {
         $('#next-row').innerHTML = `<button class="btn" id="next">Next (Enter)</button>`;
         $('#next').onclick = () => advance(ok);
         session.lastOk = ok;
-        if (!ok) aiBox(body, w);
       };
     });
   } else {
@@ -246,7 +262,6 @@ function renderQuestion() {
         $('#next').onclick = () => advance(session.lastOk);
         const ov = $('#override');
         if (ov) ov.onclick = () => advance(true);
-        if (!ok) aiBox(body, w);
       } else advance(session.lastOk);
     };
   }
@@ -266,21 +281,22 @@ function renderSummary() {
   $('#tab-study').innerHTML = `<h2>Done</h2>
     <p>${s.right} of ${s.done} answers correct.</p>
     ${wrong.length ? `<p>Words to look at again:</p><table>${wrong.map((w) => `<tr><td>${esc(w.latin)}</td><td>${esc(w.meaning)}</td></tr>`).join('')}</table>` : '<p>No misses.</p>'}
-    <div class="row"><button class="btn" id="again">Another round</button><button class="btn secondary" id="back">Back</button>
-      ${aiEnabled && weakWords(wrong).length ? '<button class="btn secondary" id="plan">Get a study plan</button>' : ''}</div>
+    <div class="row"><button class="btn secondary" id="again">Another round</button><button class="btn secondary" id="back">Back</button></div>
     <div id="plan-out"></div>`;
-  const plan = $('#plan');
-  if (plan) plan.onclick = async () => {
-    plan.disabled = true; plan.textContent = 'Thinking...';
-    try {
-      const r = await api('/api/ai/plan', 'POST', { misses: weakWords(wrong), stage: state.currentStage, known: knownWords() });
-      aiNote($('#plan-out'), r.text);
-      plan.remove();
-    } catch (e) {
-      plan.disabled = false; plan.textContent = 'Get a study plan';
-      $('#plan-out').innerHTML = `<div class="warn">${esc(e.message)}</div>`;
-    }
-  };
+  if (aiEnabled && !s.planned) {
+    s.planned = true;
+    $('#plan-out').innerHTML = '<p class="muted">Claude is planning your next lesson...</p>';
+    planNextLesson(s.results).then((p) => {
+      if (session !== s || !$('#plan-out')) return;
+      $('#plan-out').innerHTML = p ? `<h2>Next lesson</h2>${planHtml(p)}` : '';
+      if (p) $('#start-plan').onclick = startPlanned;
+    }).catch((e) => {
+      if (session === s && $('#plan-out')) $('#plan-out').innerHTML = `<p class="warn">Couldn't plan the next lesson: ${esc(e.message)}</p>`;
+    });
+  } else if (state.plan) {
+    $('#plan-out').innerHTML = `<h2>Next lesson</h2>${planHtml(state.plan)}`;
+    $('#start-plan').onclick = startPlanned;
+  }
   $('#again').onclick = () => { startSession(); };
   $('#back').onclick = () => { session = null; renderStudy(); };
 }

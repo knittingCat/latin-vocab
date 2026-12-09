@@ -80,8 +80,7 @@ function handleAi(req, res, name) {
         return sendJson(res, 200, { enabled: ai.enabled() });
       }
       if (!ai.enabled()) return sendJson(res, 400, { error: 'No API key set. Add one in the AI help settings.' });
-      if (name === 'explain') return sendJson(res, 200, { text: await ai.explainWord(body) });
-      if (name === 'plan') return sendJson(res, 200, { text: await ai.studyPlan(body) });
+      if (name === 'lesson') return sendJson(res, 200, { plan: await ai.nextLesson(body) });
       res.writeHead(404).end();
     } catch (err) {
       const [status, message] = ai.describeError(err);
