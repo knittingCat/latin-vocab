@@ -249,7 +249,7 @@ function renderImport() {
     <p>Paste your vocabulary list, or choose a text/CSV file. One word per line, with the Latin and the meaning separated by a tab, a dash, a semicolon or two spaces. A line like <code>Stage 13</code> sets the stage for the words below it.</p>
     <div class="row"><input type="file" id="i-file" accept=".txt,.csv,.tsv,text/*">
       <label>Stage for lines without one <input id="i-stage" type="number" min="1" value="${state.currentStage}" style="width:64px"></label></div>
-    <textarea id="i-text" placeholder="Stage 13&#10;puella, puellae f. - girl&#10;portō, portāre, portāvī, portātus - carry"></textarea>
+    <textarea id="i-text" placeholder="Stage 13&#10;puella, puellae - girl&#10;portō, portāre, portāvī, portātus - carry"></textarea>
     <div class="row"><button class="btn" id="i-parse">Preview</button></div>
     <div id="i-preview"></div>`;
   $('#i-file').onchange = async (e) => { const f = e.target.files[0]; if (f) { $('#i-text').value = await f.text(); $('#i-parse').click(); } };

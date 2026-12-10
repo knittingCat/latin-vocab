@@ -26,7 +26,10 @@ const SYLLABUS = [
   { stage: 12, text: 'past tense conjugation' },
 ];
 
-const GRAMMAR = (() => {
+// Charts marked `gender: true` need masculine/feminine/neuter, which his class has not reached.
+// They stay in the file but are left out of GRAMMAR; to bring them back once gender is taught,
+// change the filter at the bottom of this file.
+const GRAMMAR_ALL = (() => {
   const CASES = ['nominative', 'accusative', 'genitive', 'dative', 'ablative'];
   const PERS = ['1st sg (I)', '2nd sg (you)', '3rd sg (he/she/it)', '1st pl (we)', '2nd pl (you all)', '3rd pl (they)'];
   const CONJ = ['1st: portāre', '2nd: vidēre', '3rd: regere', '4th: audīre'];
@@ -42,41 +45,41 @@ const GRAMMAR = (() => {
   });
 
   return [
-    noun('1st declension: puella (f.) girl', 1, 'Stem puell-', [
+    noun('1st declension: puella girl', 1, 'Stem puell-', [
       ['puella', 'puellae'], ['puellam', 'puellās'], ['puellae', 'puellārum'], ['puellae', 'puellīs'], ['puellā', 'puellīs']], 1, 2),
-    noun('2nd declension masculine: servus slave', 1, 'Stem serv-', [
+    noun('2nd declension: servus slave', 1, 'Stem serv-', [
       ['servus', 'servī'], ['servum', 'servōs'], ['servī', 'servōrum'], ['servō', 'servīs'], ['servō', 'servīs']], 1, 2),
-    noun('2nd declension neuter: templum temple', 3, 'Neuter: nominative and accusative are always the same; plural -a', [
-      ['templum', 'templa'], ['templum', 'templa'], ['templī', 'templōrum'], ['templō', 'templīs'], ['templō', 'templīs']], 3, 3),
-    noun('3rd declension: rēx (m.) king', 3, 'Stem rēg-; the nominative changes', [
+    { ...noun('2nd declension neuter: templum temple', 3, 'Neuter: nominative and accusative are always the same; plural -a', [
+      ['templum', 'templa'], ['templum', 'templa'], ['templī', 'templōrum'], ['templō', 'templīs'], ['templō', 'templīs']], 3, 3), gender: true },
+    noun('3rd declension: rēx king', 3, 'Stem rēg-; the nominative changes', [
       ['rēx', 'rēgēs'], ['rēgem', 'rēgēs'], ['rēgis', 'rēgum'], ['rēgī', 'rēgibus'], ['rēge', 'rēgibus']], 3, 3),
-    noun('3rd declension neuter: corpus body', 3, 'Stem corpor-; neuter nominative = accusative, plural -a', [
-      ['corpus', 'corpora'], ['corpus', 'corpora'], ['corporis', 'corporum'], ['corporī', 'corporibus'], ['corpore', 'corporibus']], 3, 3),
+    { ...noun('3rd declension neuter: corpus body', 3, 'Stem corpor-; neuter nominative = accusative, plural -a', [
+      ['corpus', 'corpora'], ['corpus', 'corpora'], ['corporis', 'corporum'], ['corporī', 'corporibus'], ['corpore', 'corporibus']], 3, 3), gender: true },
     {
-      ...noun('4th declension: manus (f.) hand', 14, 'Stem man-', [
+      ...noun('4th declension: manus hand', 14, 'Stem man-', [
         ['manus', 'manūs'], ['manum', 'manūs'], ['manūs', 'manuum'], ['manuī', 'manibus'], ['manū', 'manibus']], 14, 14, false),
       colStage: [14, 14],
     },
     {
-      ...noun('5th declension: rēs (f.) thing', 14, 'Stem r-', [
+      ...noun('5th declension: rēs thing', 14, 'Stem r-', [
         ['rēs', 'rēs'], ['rem', 'rēs'], ['reī', 'rērum'], ['reī', 'rēbus'], ['rē', 'rēbus']], 14, 14, false),
       colStage: [14, 14],
     },
 
     {
-      group: 'Adjectives', title: 'bonus, bona, bonum (good): singular', stage: 4, confirmed: false,
+      group: 'Adjectives', title: 'bonus, bona, bonum (good): singular', stage: 4, confirmed: false, gender: true,
       note: 'Agrees with its noun in gender, number and case',
       cols: ['masculine', 'feminine', 'neuter'], rows: CASES, rowStage: [4, 4, 14, 9, 14],
       cells: [['bonus', 'bona', 'bonum'], ['bonum', 'bonam', 'bonum'], ['bonī', 'bonae', 'bonī'], ['bonō', 'bonae', 'bonō'], ['bonō', 'bonā', 'bonō']],
     },
     {
-      group: 'Adjectives', title: 'bonus, bona, bonum (good): plural', stage: 5, confirmed: false,
+      group: 'Adjectives', title: 'bonus, bona, bonum (good): plural', stage: 5, confirmed: false, gender: true,
       cols: ['masculine', 'feminine', 'neuter'], rows: CASES, rowStage: [5, 5, 14, 9, 14],
       cells: [['bonī', 'bonae', 'bona'], ['bonōs', 'bonās', 'bona'], ['bonōrum', 'bonārum', 'bonōrum'], ['bonīs', 'bonīs', 'bonīs'], ['bonīs', 'bonīs', 'bonīs']],
     },
     {
       group: 'Adjectives', title: 'Superlatives (most ...)', stage: 8, confirmed: true,
-      note: 'Regular: stem + -issimus, -a, -um. -er adjectives add -rimus; some -lis adjectives add -limus. A few are irregular.',
+      note: 'Regular: stem + -issimus. -er adjectives add -rimus; some -lis adjectives add -limus. A few are irregular.',
       cols: ['positive', 'superlative'], fixedCols: [0],
       rows: ['high', 'long', 'brave, strong', 'beautiful', 'easy', 'good', 'bad', 'big', 'small'],
       cells: [['altus', 'altissimus'], ['longus', 'longissimus'], ['fortis', 'fortissimus'], ['pulcher', 'pulcherrimus'],
@@ -84,18 +87,17 @@ const GRAMMAR = (() => {
     },
     {
       group: 'Adjectives', title: 'Comparatives (more ...)', stage: 10, confirmed: true,
-      note: 'Regular: stem + -ior (masculine/feminine), -ius (neuter). A few are irregular.',
-      cols: ['positive', 'comparative m./f.', 'comparative n.'], fixedCols: [0],
+      note: 'Regular: stem + -ior. A few are irregular.',
+      cols: ['positive', 'comparative'], fixedCols: [0],
       rows: ['high', 'long', 'brave, strong', 'beautiful', 'easy', 'good', 'bad', 'big', 'small'],
-      cells: [['altus', 'altior', 'altius'], ['longus', 'longior', 'longius'], ['fortis', 'fortior', 'fortius'], ['pulcher', 'pulchrior', 'pulchrius'],
-        ['facilis', 'facilior', 'facilius'], ['bonus', 'melior', 'melius'], ['malus', 'peior', 'peius'], ['magnus', 'maior', 'maius'], ['parvus', 'minor', 'minus']],
+      cells: [['altus', 'altior'], ['longus', 'longior'], ['fortis', 'fortior'], ['pulcher', 'pulchrior'],
+        ['facilis', 'facilior'], ['bonus', 'melior'], ['malus', 'peior'], ['magnus', 'maior'], ['parvus', 'minor']],
     },
     {
-      group: 'Adjectives', title: 'altior, altius (higher): how a comparative declines', stage: 10, confirmed: true,
-      note: 'Declines like a 3rd declension adjective',
-      cols: ['m./f. singular', 'n. singular', 'm./f. plural', 'n. plural'], rows: CASES, rowStage: [10, 10, 14, 10, 14],
-      cells: [['altior', 'altius', 'altiōrēs', 'altiōra'], ['altiōrem', 'altius', 'altiōrēs', 'altiōra'], ['altiōris', 'altiōris', 'altiōrum', 'altiōrum'],
-        ['altiōrī', 'altiōrī', 'altiōribus', 'altiōribus'], ['altiōre', 'altiōre', 'altiōribus', 'altiōribus']],
+      group: 'Adjectives', title: 'altior (higher): how a comparative declines', stage: 10, confirmed: true,
+      note: 'Declines like a 3rd declension noun, with -ior- before the endings',
+      cols: ['singular', 'plural'], rows: CASES, rowStage: [10, 10, 14, 10, 14],
+      cells: [['altior', 'altiōrēs'], ['altiōrem', 'altiōrēs'], ['altiōris', 'altiōrum'], ['altiōrī', 'altiōribus'], ['altiōre', 'altiōribus']],
     },
 
     verb('Present tense', 4, 'Drop -re from the infinitive (1st-3rd) and add the endings; 4th and -iō verbs have a vowel before the ending', [
@@ -161,22 +163,22 @@ const GRAMMAR = (() => {
       cells: [['ego', 'tū', 'nōs', 'vōs'], ['mē', 'tē', 'nōs', 'vōs'], ['meī', 'tuī', 'nostrī', 'vestrī'], ['mihi', 'tibi', 'nōbīs', 'vōbīs'], ['mē', 'tē', 'nōbīs', 'vōbīs']],
     },
     {
-      group: 'Pronouns', title: 'hic, haec, hoc (this): singular', stage: 7, confirmed: false,
+      group: 'Pronouns', title: 'hic, haec, hoc (this): singular', stage: 7, confirmed: false, gender: true,
       cols: ['masculine', 'feminine', 'neuter'], rows: CASES, rowStage: [7, 7, 14, 14, 14],
       cells: [['hic', 'haec', 'hoc'], ['hunc', 'hanc', 'hoc'], ['huius', 'huius', 'huius'], ['huic', 'huic', 'huic'], ['hōc', 'hāc', 'hōc']],
     },
     {
-      group: 'Pronouns', title: 'hic, haec, hoc (this): plural', stage: 7, confirmed: false,
+      group: 'Pronouns', title: 'hic, haec, hoc (this): plural', stage: 7, confirmed: false, gender: true,
       cols: ['masculine', 'feminine', 'neuter'], rows: CASES, rowStage: [7, 7, 14, 14, 14],
       cells: [['hī', 'hae', 'haec'], ['hōs', 'hās', 'haec'], ['hōrum', 'hārum', 'hōrum'], ['hīs', 'hīs', 'hīs'], ['hīs', 'hīs', 'hīs']],
     },
     {
-      group: 'Pronouns', title: 'ille, illa, illud (that): singular', stage: 7, confirmed: false,
+      group: 'Pronouns', title: 'ille, illa, illud (that): singular', stage: 7, confirmed: false, gender: true,
       cols: ['masculine', 'feminine', 'neuter'], rows: CASES, rowStage: [7, 7, 14, 14, 14],
       cells: [['ille', 'illa', 'illud'], ['illum', 'illam', 'illud'], ['illīus', 'illīus', 'illīus'], ['illī', 'illī', 'illī'], ['illō', 'illā', 'illō']],
     },
     {
-      group: 'Pronouns', title: 'ille, illa, illud (that): plural', stage: 7, confirmed: false,
+      group: 'Pronouns', title: 'ille, illa, illud (that): plural', stage: 7, confirmed: false, gender: true,
       cols: ['masculine', 'feminine', 'neuter'], rows: CASES, rowStage: [7, 7, 14, 14, 14],
       cells: [['illī', 'illae', 'illa'], ['illōs', 'illās', 'illa'], ['illōrum', 'illārum', 'illōrum'], ['illīs', 'illīs', 'illīs'], ['illīs', 'illīs', 'illīs']],
     },
@@ -189,3 +191,4 @@ const GRAMMAR = (() => {
     },
   ];
 })();
+const GRAMMAR = GRAMMAR_ALL.filter((t) => !t.gender);
